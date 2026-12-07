@@ -136,9 +136,42 @@ let currentIndex = -1;
 let shownIndex = -1;
 let poll = null;
 let timer = null;
+let clockSyncInterval = null;
 let answered = new Set();
 let advanceAttempted = -1;
 let gameEnded = false;
+
+/* Server clock synchronization */
+let clockOffset = 0;
+
+async function syncServerClock(){
+  if(!db) return;
+
+  const before = Date.now();
+
+  const {data,error} = await db.rpc("quiz_server_time");
+
+  const after = Date.now();
+
+  if(error){
+    console.error("Clock synchronization error:",error);
+    return;
+  }
+
+  const serverTime = new Date(data).getTime();
+
+  if(!Number.isFinite(serverTime)){
+    console.error("Invalid server time:",data);
+    return;
+  }
+
+  const midpoint = (before + after) / 2;
+  clockOffset = serverTime - midpoint;
+}
+
+function serverNow(){
+  return Date.now() + clockOffset;
+}
 
 /* Save player session on this device */
 function saveSession(){
@@ -204,18 +237,23 @@ async function restoreSession(){
 
 function nameValue(){
   const n = $("name").value.trim();
+
   if(!n){
     msg("تکایە ناوت بنووسە.");
     return null;
   }
+
   return n;
 }
 
 function stopPolling(){
   if(poll) clearInterval(poll);
   if(timer) clearInterval(timer);
+  if(clockSyncInterval) clearInterval(clockSyncInterval);
+
   poll = null;
   timer = null;
+  clockSyncInterval = null;
 }
 
 async function createRoom(){
@@ -287,6 +325,7 @@ async function joinRoom(){
       .maybeSingle();
 
     if(error) throw error;
+
     if(!r){
       msg("ژوورەکە نەدۆزرایەوە.");
       return;
@@ -329,6 +368,8 @@ async function joinRoom(){
 }
 
 async function enterLobby(){
+  stopPolling();
+
   $("roomCode").textContent = room.room_code;
   $("hostTools").classList.toggle("hidden",!isHost);
   $("waiting").classList.toggle("hidden",isHost);
@@ -336,9 +377,15 @@ async function enterLobby(){
   show("lobby");
   msg("بەخێربێیت " + player.player_name + " ❤️");
 
+  /* Every player synchronizes with the server */
+  await syncServerClock();
+
   await refreshLobby();
 
-  stopPolling();
+  /* Refresh clock offset every 10 seconds */
+  clockSyncInterval = setInterval(syncServerClock,10000);
+
+  /* Check room state */
   poll = setInterval(syncRoom,800);
 }
 
@@ -416,13 +463,23 @@ async function startGame(){
     return;
   }
 
+  /* Get the exact timestamp from Supabase server */
+  const {data:serverTime,error:clockError} = await db.rpc("quiz_server_time");
+
+  if(clockError){
+    msg("هەڵە لە وەرگرتنی کاتی سێرڤەر: " + clockError.message);
+    return;
+  }
+
+  const startTime = new Date(serverTime).toISOString();
+
   const {error:e} = await db
     .from("rooms")
     .update({
       current_question:0,
       game_started:true,
       game_finished:false,
-      question_started_at:new Date().toISOString()
+      question_started_at:startTime
     })
     .eq("id",room.id);
 
@@ -499,6 +556,7 @@ function renderQuestion(r){
 
   const q = questions[currentIndex];
 
+  /* Reset answer state for the new question */
   $("qnumber").textContent = `پرسیاری ${currentIndex+1} لە ${questions.length}`;
   $("qtext").textContent = q.question_text;
   $("feedback").textContent = "";
@@ -508,13 +566,19 @@ function renderQuestion(r){
   ).join("");
 
   updateTimer(r);
+
   timer = setInterval(()=>updateTimer(room),200);
 }
 
 function updateTimer(r){
   if(!r || !r.question_started_at) return;
 
-  const elapsed = (Date.now()-new Date(r.question_started_at).getTime())/1000;
+  /* Use synchronized server time, not each device's local clock */
+  const elapsed = (
+    serverNow() -
+    new Date(r.question_started_at).getTime()
+  ) / 1000;
+
   const left = Math.max(0,Math.ceil(15-elapsed));
 
   $("timer").textContent = left;
@@ -537,6 +601,7 @@ async function submitAnswer(i,timeout){
   if(answered.has(q.id)) return;
 
   answered.add(q.id);
+
   $("answers").querySelectorAll("button").forEach(b=>b.disabled=true);
 
   const {data,error} = await db.rpc("submit_quiz_answer",{
@@ -569,6 +634,7 @@ async function tryAdvance(){
   });
 
   if(error || !data){
+    console.error("Advance error:",error);
     advanceAttempted = -1;
     return;
   }
@@ -614,6 +680,7 @@ function leaveRoom(){
   answered.clear();
   gameEnded = false;
   advanceAttempted = -1;
+  clockOffset = 0;
 
   show("home");
   msg("دەرچوویت.");
