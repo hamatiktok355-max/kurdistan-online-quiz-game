@@ -93,15 +93,12 @@ button:disabled{opacity:.4;cursor:not-allowed}
 </main>
 
 <script>
-/* Supabase settings */
 const SUPABASE_URL = "https://caaytffhmmkaqdosriav.supabase.co";
 const SUPABASE_KEY = "sb_publishable_3oGxS0E5FMpbUcZISWu9Hw_l3liKQP2";
 
 const $ = id => document.getElementById(id);
 
-function msg(t){
-  $("message").textContent = t;
-}
+function msg(t){ $("message").textContent = t; }
 
 function show(id){
   ["home","lobby","game","finish"].forEach(x => $(x).classList.add("hidden"));
@@ -114,15 +111,11 @@ function safe(s){
   }[c]));
 }
 
-/* Connect to Supabase */
 let db = null;
 
 try {
-  if (!window.supabase) {
-    throw new Error("Supabase library بار نەبوو.");
-  }
+  if (!window.supabase) throw new Error("Supabase library بار نەبوو.");
   db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  console.log("Supabase connected");
 } catch(error) {
   console.error(error);
   msg("هەڵەی پەیوەندی Supabase: " + error.message);
@@ -141,16 +134,13 @@ let answered = new Set();
 let advanceAttempted = -1;
 let gameEnded = false;
 
-/* Server clock synchronization */
 let clockOffset = 0;
 
 async function syncServerClock(){
   if(!db) return;
 
   const before = Date.now();
-
   const {data,error} = await db.rpc("quiz_server_time");
-
   const after = Date.now();
 
   if(error){
@@ -165,15 +155,13 @@ async function syncServerClock(){
     return;
   }
 
-  const midpoint = (before + after) / 2;
-  clockOffset = serverTime - midpoint;
+  clockOffset = serverTime - ((before + after) / 2);
 }
 
 function serverNow(){
   return Date.now() + clockOffset;
 }
 
-/* Save player session on this device */
 function saveSession(){
   if(!room || !player) return;
 
@@ -184,7 +172,6 @@ function saveSession(){
   }));
 }
 
-/* Restore session after page refresh */
 async function restoreSession(){
   if(!db) return;
 
@@ -196,26 +183,13 @@ async function restoreSession(){
   try {
     const s = JSON.parse(saved);
 
-    if(!s.roomId || !s.playerId){
-      throw new Error("زانیاری ژوورەکە دروست نییە.");
-    }
+    if(!s.roomId || !s.playerId) throw new Error("زانیاری ژوورەکە دروست نییە.");
 
-    const {data:r,error:re} = await db
-      .from("rooms")
-      .select("*")
-      .eq("id",s.roomId)
-      .maybeSingle();
-
+    const {data:r,error:re} = await db.from("rooms").select("*").eq("id",s.roomId).maybeSingle();
     if(re) throw re;
     if(!r) throw new Error("ژوورەکە نەدۆزرایەوە.");
 
-    const {data:p,error:pe} = await db
-      .from("players")
-      .select("*")
-      .eq("id",s.playerId)
-      .eq("room_id",s.roomId)
-      .maybeSingle();
-
+    const {data:p,error:pe} = await db.from("players").select("*").eq("id",s.playerId).eq("room_id",s.roomId).maybeSingle();
     if(pe) throw pe;
     if(!p) throw new Error("یاریزانەکە نەدۆزرایەوە.");
 
@@ -237,12 +211,7 @@ async function restoreSession(){
 
 function nameValue(){
   const n = $("name").value.trim();
-
-  if(!n){
-    msg("تکایە ناوت بنووسە.");
-    return null;
-  }
-
+  if(!n){ msg("تکایە ناوت بنووسە."); return null; }
   return n;
 }
 
@@ -250,17 +219,13 @@ function stopPolling(){
   if(poll) clearInterval(poll);
   if(timer) clearInterval(timer);
   if(clockSyncInterval) clearInterval(clockSyncInterval);
-
   poll = null;
   timer = null;
   clockSyncInterval = null;
 }
 
 async function createRoom(){
-  if(!db){
-    msg("پەیوەندی Supabase ئامادە نییە.");
-    return;
-  }
+  if(!db){ msg("پەیوەندی Supabase ئامادە نییە."); return; }
 
   const n = nameValue();
   if(!n) return;
@@ -270,20 +235,10 @@ async function createRoom(){
   try {
     const code = Math.random().toString(36).substring(2,8).toUpperCase();
 
-    const {data:r,error} = await db
-      .from("rooms")
-      .insert({room_code:code})
-      .select()
-      .single();
-
+    const {data:r,error} = await db.from("rooms").insert({room_code:code}).select().single();
     if(error) throw error;
 
-    const {data:p,error:pe} = await db
-      .from("players")
-      .insert({room_id:r.id,player_name:n,score:0})
-      .select()
-      .single();
-
+    const {data:p,error:pe} = await db.from("players").insert({room_id:r.id,player_name:n,score:0}).select().single();
     if(pe) throw pe;
 
     room = r;
@@ -300,58 +255,27 @@ async function createRoom(){
 }
 
 async function joinRoom(){
-  if(!db){
-    msg("پەیوەندی Supabase ئامادە نییە.");
-    return;
-  }
+  if(!db){ msg("پەیوەندی Supabase ئامادە نییە."); return; }
 
   const n = nameValue();
   if(!n) return;
 
   const code = $("code").value.trim().toUpperCase();
-
-  if(!code){
-    msg("کۆدی ژوور بنووسە.");
-    return;
-  }
+  if(!code){ msg("کۆدی ژوور بنووسە."); return; }
 
   msg("چاوەڕێ بکە...");
 
   try {
-    const {data:r,error} = await db
-      .from("rooms")
-      .select("*")
-      .eq("room_code",code)
-      .maybeSingle();
-
+    const {data:r,error} = await db.from("rooms").select("*").eq("room_code",code).maybeSingle();
     if(error) throw error;
+    if(!r){ msg("ژوورەکە نەدۆزرایەوە."); return; }
 
-    if(!r){
-      msg("ژوورەکە نەدۆزرایەوە.");
-      return;
-    }
+    if(r.game_started){ msg("یارییەکە دەستی پێکردووە. ناتوانیت بچیتە ناوی."); return; }
 
-    if(r.game_started){
-      msg("یارییەکە دەستی پێکردووە. ناتوانیت بچیتە ناوی.");
-      return;
-    }
+    const {count} = await db.from("players").select("*",{count:"exact",head:true}).eq("room_id",r.id);
+    if((count || 0) >= 20){ msg("ژوورەکە پڕە؛ تەنها ٢٠ یاریزان ڕێگەپێدراون."); return; }
 
-    const {count} = await db
-      .from("players")
-      .select("*",{count:"exact",head:true})
-      .eq("room_id",r.id);
-
-    if((count || 0) >= 20){
-      msg("ژوورەکە پڕە؛ تەنها ٢٠ یاریزان ڕێگەپێدراون.");
-      return;
-    }
-
-    const {data:p,error:pe} = await db
-      .from("players")
-      .insert({room_id:r.id,player_name:n,score:0})
-      .select()
-      .single();
-
+    const {data:p,error:pe} = await db.from("players").insert({room_id:r.id,player_name:n,score:0}).select().single();
     if(pe) throw pe;
 
     room = r;
@@ -377,43 +301,25 @@ async function enterLobby(){
   show("lobby");
   msg("بەخێربێیت " + player.player_name + " ❤️");
 
-  /* Every player synchronizes with the server */
   await syncServerClock();
-
   await refreshLobby();
 
-  /* Refresh clock offset every 10 seconds */
   clockSyncInterval = setInterval(syncServerClock,10000);
-
-  /* Check room state */
   poll = setInterval(syncRoom,800);
 }
 
 async function refreshLobby(){
   if(!room || !db) return;
 
-  const {data,error} = await db
-    .from("players")
-    .select("player_name,score")
-    .eq("room_id",room.id)
-    .order("score",{ascending:false});
-
-  if(error){
-    console.error(error);
-    return;
-  }
+  const {data,error} = await db.from("players").select("player_name,score").eq("room_id",room.id).order("score",{ascending:false});
+  if(error){ console.error(error); return; }
 
   $("playerCount").textContent = "(" + data.length + "/20)";
-
   $("players").innerHTML = data.map((p,i)=>
     `<div class="player"><span>${i+1}. ${safe(p.player_name)}</span><b>⭐ ${p.score || 0}</b></div>`
   ).join("");
 
-  const {count} = await db
-    .from("questions")
-    .select("*",{count:"exact",head:true})
-    .eq("room_id",room.id);
-
+  const {count} = await db.from("questions").select("*",{count:"exact",head:true}).eq("room_id",room.id);
   $("qcount").textContent = count || 0;
 }
 
@@ -435,7 +341,6 @@ async function addQuestion(){
       p_options:opts,
       p_correct_answer:Number($("correct").value)
     });
-
     if(error) throw error;
 
     $("question").value = "";
@@ -453,19 +358,13 @@ async function addQuestion(){
 async function startGame(){
   if(!db || !room) return;
 
-  const {data,error} = await db
-    .from("questions")
-    .select("id")
-    .eq("room_id",room.id);
-
+  const {data,error} = await db.from("questions").select("id").eq("room_id",room.id);
   if(error || !data || !data.length){
     msg("سەرەتا لانیکەم یەک پرسیار زیاد بکە.");
     return;
   }
 
-  /* Get the exact timestamp from Supabase server */
   const {data:serverTime,error:clockError} = await db.rpc("quiz_server_time");
-
   if(clockError){
     msg("هەڵە لە وەرگرتنی کاتی سێرڤەر: " + clockError.message);
     return;
@@ -473,35 +372,21 @@ async function startGame(){
 
   const startTime = new Date(serverTime).toISOString();
 
-  const {error:e} = await db
-    .from("rooms")
-    .update({
-      current_question:0,
-      game_started:true,
-      game_finished:false,
-      question_started_at:startTime
-    })
-    .eq("id",room.id);
+  const {error:e} = await db.from("rooms").update({
+    current_question:0,
+    game_started:true,
+    game_finished:false,
+    question_started_at:startTime
+  }).eq("id",room.id);
 
-  if(e){
-    msg("هەڵە لە دەستپێکردن: " + e.message);
-    return;
-  }
+  if(e){ msg("هەڵە لە دەستپێکردن: " + e.message); return; }
 
   await syncRoom();
 }
 
 async function loadQuestions(){
-  const {data,error} = await db
-    .from("questions")
-    .select("id,question_text,options")
-    .eq("room_id",room.id)
-    .order("created_at");
-
-  if(error){
-    msg(error.message);
-    return false;
-  }
+  const {data,error} = await db.from("questions").select("id,question_text,options").eq("room_id",room.id).order("created_at");
+  if(error){ msg(error.message); return false; }
 
   questions = data || [];
   return questions.length > 0;
@@ -510,20 +395,12 @@ async function loadQuestions(){
 async function syncRoom(){
   if(!room || gameEnded || !db) return;
 
-  const {data:r,error} = await db
-    .from("rooms")
-    .select("*")
-    .eq("id",room.id)
-    .single();
-
+  const {data:r,error} = await db.from("rooms").select("*").eq("id",room.id).single();
   if(error || !r) return;
 
   room = r;
 
-  if(r.game_finished){
-    await finishGame();
-    return;
-  }
+  if(r.game_finished){ await finishGame(); return; }
 
   if(r.game_started){
     if(!questions.length){
@@ -533,10 +410,7 @@ async function syncRoom(){
 
     currentIndex = r.current_question;
 
-    if(currentIndex >= questions.length){
-      await finishGame();
-      return;
-    }
+    if(currentIndex >= questions.length){ await finishGame(); return; }
 
     if(shownIndex !== currentIndex){
       shownIndex = currentIndex;
@@ -556,7 +430,6 @@ function renderQuestion(r){
 
   const q = questions[currentIndex];
 
-  /* Reset answer state for the new question */
   $("qnumber").textContent = `پرسیاری ${currentIndex+1} لە ${questions.length}`;
   $("qtext").textContent = q.question_text;
   $("feedback").textContent = "";
@@ -566,19 +439,13 @@ function renderQuestion(r){
   ).join("");
 
   updateTimer(r);
-
   timer = setInterval(()=>updateTimer(room),200);
 }
 
 function updateTimer(r){
   if(!r || !r.question_started_at) return;
 
-  /* Use synchronized server time, not each device's local clock */
-  const elapsed = (
-    serverNow() -
-    new Date(r.question_started_at).getTime()
-  ) / 1000;
-
+  const elapsed = (serverNow()-new Date(r.question_started_at).getTime())/1000;
   const left = Math.max(0,Math.ceil(15-elapsed));
 
   $("timer").textContent = left;
@@ -597,11 +464,9 @@ async function submitAnswer(i,timeout){
   if(!room || !player || currentIndex < 0 || !db) return;
 
   const q = questions[currentIndex];
-
   if(answered.has(q.id)) return;
 
   answered.add(q.id);
-
   $("answers").querySelectorAll("button").forEach(b=>b.disabled=true);
 
   const {data,error} = await db.rpc("submit_quiz_answer",{
@@ -649,16 +514,8 @@ async function finishGame(){
   stopPolling();
   show("finish");
 
-  const {data,error} = await db
-    .from("players")
-    .select("player_name,score")
-    .eq("room_id",room.id)
-    .order("score",{ascending:false});
-
-  if(error){
-    $("results").textContent = error.message;
-    return;
-  }
+  const {data,error} = await db.from("players").select("player_name,score").eq("room_id",room.id).order("score",{ascending:false});
+  if(error){ $("results").textContent = error.message; return; }
 
   $("results").innerHTML = (data || []).map((p,i)=>
     `<div class="player"><span>${i===0?"🏆 ":""}${i+1}. ${safe(p.player_name)}</span><b>${p.score || 0} خاڵ</b></div>`
@@ -667,8 +524,6 @@ async function finishGame(){
 
 function leaveRoom(){
   stopPolling();
-
-  /* Remove saved session from this device */
   localStorage.removeItem("quiz_session");
 
   room = null;
@@ -686,7 +541,6 @@ function leaveRoom(){
   msg("دەرچوویت.");
 }
 
-/* Make functions available to buttons */
 window.createRoom = createRoom;
 window.joinRoom = joinRoom;
 window.addQuestion = addQuestion;
@@ -694,8 +548,7 @@ window.startGame = startGame;
 window.choose = choose;
 window.leaveRoom = leaveRoom;
 
-/* Restore session when page opens */
-window.addEventListener("load", restoreSession);
+window.addEventListener("load",restoreSession);
 </script>
 </body>
 </html>
