@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kurdistan Online Quiz</title>
+<title>Kurdistan Online Quiz Game</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}
@@ -23,7 +23,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .question{font-size:23px;line-height:1.8;margin:20px 0}
 .player{display:flex;justify-content:space-between;padding:12px;border-bottom:1px solid #383d5b}
 .small{font-size:13px;color:#aeb5d4}
-#message{color:#d7ceff;padding:10px}
+#message{color:#d7ceff;padding:10px;overflow-wrap:anywhere}
 .hidden{display:none!important}
 </style>
 </head>
@@ -52,6 +52,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 <div id="roomCode" class="roomcode"></div>
 <h3>یاریزانەکان <span id="playerCount"></span></h3>
 <div id="players"></div>
+
 <div id="hostTools" class="hidden">
 <hr style="border-color:#343956">
 <h3>زیادکردنی پرسیار ✍️</h3>
@@ -70,6 +71,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 <div class="small">پرسیارەکان: <span id="qcount">0</span></div>
 <button onclick="startGame()">دەستپێکردنی یاری ▶️</button>
 </div>
+
 <div id="waiting" class="small">چاوەڕێی دەستپێکردنی یاریزانەکە...</div>
 <button class="secondary" onclick="leaveRoom()">دەرچوون</button>
 </section>
@@ -91,205 +93,474 @@ button:disabled{opacity:.4;cursor:not-allowed}
 </main>
 
 <script>
-const URL="https://caaytffhmmkaqdosriav.supabase.co";
-const KEY="sb_publishable_3oGxS0E5FMpbUcZISWu9Hw_l3liKQP2";
-const db=window.supabase.createClient(URL,KEY);
+/* Supabase settings */
+const SUPABASE_URL = "https://caaytffhmmkaqdosriav.supabase.co";
+const SUPABASE_KEY = "sb_publishable_3oGxS0E5FMpbUcZISWu9Hw_l3liKQP2";
 
-let room=null,player=null,isHost=false;
-let questions=[],currentIndex=-1,shownIndex=-1;
-let poll=null,timer=null,answered=new Set(),advanceAttempted=-1;
-let gameEnded=false;
+/* Helpers are initialized BEFORE Supabase */
+const $ = id => document.getElementById(id);
 
-const $=id=>document.getElementById(id);
-function msg(t){$("message").textContent=t;}
+function msg(t){
+  $("message").textContent = t;
+}
+
 function show(id){
- ["home","lobby","game","finish"].forEach(x=>$(x).classList.add("hidden"));
- $(id).classList.remove("hidden");
+  ["home","lobby","game","finish"].forEach(x => $(x).classList.add("hidden"));
+  $(id).classList.remove("hidden");
 }
+
 function safe(s){
- return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  return String(s ?? "").replace(/[&<>"']/g,c=>({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[c]));
 }
+
+/* Connect to Supabase safely */
+let db = null;
+
+try {
+  if (!window.supabase) {
+    throw new Error("Supabase library بار نەبوو. ئینتەرنێتەکەت بپشکنە.");
+  }
+
+  db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  console.log("Supabase connected");
+} catch(error) {
+  console.error("Supabase error:", error);
+  msg("هەڵەی پەیوەندی Supabase: " + error.message);
+}
+
+let room = null;
+let player = null;
+let isHost = false;
+let questions = [];
+let currentIndex = -1;
+let shownIndex = -1;
+let poll = null;
+let timer = null;
+let answered = new Set();
+let advanceAttempted = -1;
+let gameEnded = false;
+
 function nameValue(){
- const n=$("name").value.trim();
- if(!n){msg("تکایە ناوت بنووسە.");return null;}
- return n;
+  const n = $("name").value.trim();
+  if(!n){
+    msg("تکایە ناوت بنووسە.");
+    return null;
+  }
+  return n;
 }
+
 function stopPolling(){
- if(poll)clearInterval(poll);
- if(timer)clearInterval(timer);
+  if(poll) clearInterval(poll);
+  if(timer) clearInterval(timer);
+  poll = null;
+  timer = null;
 }
+
 async function createRoom(){
- const n=nameValue();if(!n)return;
- msg("ژوور دروست دەکرێت...");
- const code=Math.random().toString(36).substring(2,8).toUpperCase();
- const {data:r,error}=await db.from("rooms").insert({room_code:code}).select().single();
- if(error){msg(error.message);return;}
- const {data:p,error:pe}=await db.from("players").insert({room_id:r.id,player_name:n,score:0}).select().single();
- if(pe){msg(pe.message);return;}
- room=r;player=p;isHost=true;
- await enterLobby();
+  if(!db){
+    msg("پەیوەندی Supabase ئامادە نییە. هەڵەکە لە Console ببینە.");
+    return;
+  }
+
+  const n = nameValue();
+  if(!n) return;
+
+  msg("ژوور دروست دەکرێت...");
+
+  try {
+    const code = Math.random().toString(36).substring(2,8).toUpperCase();
+
+    const {data:r,error} = await db
+      .from("rooms")
+      .insert({room_code:code})
+      .select()
+      .single();
+
+    if(error) throw error;
+
+    const {data:p,error:pe} = await db
+      .from("players")
+      .insert({room_id:r.id,player_name:n,score:0})
+      .select()
+      .single();
+
+    if(pe) throw pe;
+
+    room = r;
+    player = p;
+    isHost = true;
+
+    await enterLobby();
+
+  } catch(error) {
+    console.error(error);
+    msg("هەڵە: " + error.message);
+  }
 }
+
 async function joinRoom(){
- const n=nameValue();if(!n)return;
- const code=$("code").value.trim().toUpperCase();
- if(!code){msg("کۆدی ژوور بنووسە.");return;}
- msg("چاوەڕێ بکە...");
- const {data:r,error}=await db.from("rooms").select("*").eq("room_code",code).maybeSingle();
- if(error||!r){msg("ژوورەکە نەدۆزرایەوە.");return;}
- if(r.game_started){msg("یارییەکە دەستی پێکردووە. ناتوانیت بچیتە ناوی.");return;}
- const {count}=await db.from("players").select("*",{count:"exact",head:true}).eq("room_id",r.id);
- if((count||0)>=20){msg("ژوورەکە پڕە؛ تەنها ٢٠ یاریزان ڕێگەپێدراون.");return;}
- const {data:p,error:pe}=await db.from("players").insert({room_id:r.id,player_name:n,score:0}).select().single();
- if(pe){msg(pe.message);return;}
- room=r;player=p;isHost=false;
- await enterLobby();
+  if(!db){
+    msg("پەیوەندی Supabase ئامادە نییە.");
+    return;
+  }
+
+  const n = nameValue();
+  if(!n) return;
+
+  const code = $("code").value.trim().toUpperCase();
+
+  if(!code){
+    msg("کۆدی ژوور بنووسە.");
+    return;
+  }
+
+  msg("چاوەڕێ بکە...");
+
+  try {
+    const {data:r,error} = await db
+      .from("rooms")
+      .select("*")
+      .eq("room_code",code)
+      .maybeSingle();
+
+    if(error) throw error;
+    if(!r){
+      msg("ژوورەکە نەدۆزرایەوە.");
+      return;
+    }
+
+    if(r.game_started){
+      msg("یارییەکە دەستی پێکردووە. ناتوانیت بچیتە ناوی.");
+      return;
+    }
+
+    const {count} = await db
+      .from("players")
+      .select("*",{count:"exact",head:true})
+      .eq("room_id",r.id);
+
+    if((count || 0) >= 20){
+      msg("ژوورەکە پڕە؛ تەنها ٢٠ یاریزان ڕێگەپێدراون.");
+      return;
+    }
+
+    const {data:p,error:pe} = await db
+      .from("players")
+      .insert({room_id:r.id,player_name:n,score:0})
+      .select()
+      .single();
+
+    if(pe) throw pe;
+
+    room = r;
+    player = p;
+    isHost = false;
+
+    await enterLobby();
+
+  } catch(error) {
+    console.error(error);
+    msg("هەڵە: " + error.message);
+  }
 }
+
 async function enterLobby(){
- $("roomCode").textContent=room.room_code;
- $("hostTools").classList.toggle("hidden",!isHost);
- $("waiting").classList.toggle("hidden",isHost);
- show("lobby");
- msg("بەخێربێیت "+player.player_name+" ❤️");
- await refreshLobby();
- stopPolling();
- poll=setInterval(syncRoom,800);
-}
-async function refreshLobby(){
- const {data,error}=await db.from("players").select("player_name,score").eq("room_id",room.id).order("score",{ascending:false});
- if(error)return;
- $("playerCount").textContent="("+data.length+"/20)";
- $("players").innerHTML=data.map((p,i)=>`<div class="player"><span>${i+1}. ${safe(p.player_name)}</span><b>⭐ ${p.score||0}</b></div>`).join("");
- const {count}=await db.from("questions").select("*",{count:"exact",head:true}).eq("room_id",room.id);
- $("qcount").textContent=count||0;
-}
-async function addQuestion(){
- const q=$("question").value.trim();
- const opts=[0,1,2,3].map(i=>$("a"+i).value.trim());
- if(!q||opts.some(x=>!x)){msg("پرسیار و هەموو وەڵامەکان پڕ بکەرەوە.");return;}
- const {error}=await db.rpc("create_quiz_question",{
-  p_room_id:room.id,
-  p_question_text:q,
-  p_options:opts,
-  p_correct_answer:Number($("correct").value)
- });
- if(error){msg("هەڵە: "+error.message);return;}
- $("question").value="";
- [0,1,2,3].forEach(i=>$("a"+i).value="");
- msg("پرسیار زیادکرا ✅");
- await refreshLobby();
-}
-async function startGame(){
- const {data,error}=await db.from("questions").select("id").eq("room_id",room.id);
- if(error||!data||!data.length){msg("سەرەتا لانیکەم یەک پرسیار زیاد بکە.");return;}
- const {error:e}=await db.from("rooms").update({
-  current_question:0,
-  game_started:true,
-  game_finished:false,
-  question_started_at:new Date().toISOString()
- }).eq("id",room.id);
- if(e){msg("هەڵە لە دەستپێکردن: "+e.message);return;}
- await syncRoom();
-}
-async function loadQuestions(){
- const {data,error}=await db.from("questions").select("id,question_text,options").eq("room_id",room.id).order("created_at");
- if(error){msg(error.message);return false;}
- questions=data||[];
- return questions.length>0;
-}
-async function syncRoom(){
- if(!room||gameEnded)return;
- const {data:r,error}=await db.from("rooms").select("*").eq("id",room.id).single();
- if(error||!r)return;
- room=r;
- if(r.game_finished){
-  await finishGame();
-  return;
- }
- if(r.game_started){
-  if(!questions.length){
-   const ok=await loadQuestions();
-   if(!ok)return;
-  }
-  currentIndex=r.current_question;
-  if(currentIndex>=questions.length){await finishGame();return;}
-  if(shownIndex!==currentIndex){
-   shownIndex=currentIndex;
-   show("game");
-   renderQuestion(r);
-  }else{
-   updateTimer(r);
-  }
- }else if(!$("lobby").classList.contains("hidden")){
+  $("roomCode").textContent = room.room_code;
+  $("hostTools").classList.toggle("hidden",!isHost);
+  $("waiting").classList.toggle("hidden",isHost);
+
+  show("lobby");
+  msg("بەخێربێیت " + player.player_name + " ❤️");
+
   await refreshLobby();
- }
+
+  stopPolling();
+  poll = setInterval(syncRoom,800);
 }
+
+async function refreshLobby(){
+  if(!room || !db) return;
+
+  const {data,error} = await db
+    .from("players")
+    .select("player_name,score")
+    .eq("room_id",room.id)
+    .order("score",{ascending:false});
+
+  if(error){
+    console.error(error);
+    return;
+  }
+
+  $("playerCount").textContent = "(" + data.length + "/20)";
+
+  $("players").innerHTML = data.map((p,i)=>
+    `<div class="player"><span>${i+1}. ${safe(p.player_name)}</span><b>⭐ ${p.score || 0}</b></div>`
+  ).join("");
+
+  const {count} = await db
+    .from("questions")
+    .select("*",{count:"exact",head:true})
+    .eq("room_id",room.id);
+
+  $("qcount").textContent = count || 0;
+}
+
+async function addQuestion(){
+  if(!db || !room) return;
+
+  const q = $("question").value.trim();
+  const opts = [0,1,2,3].map(i=>$("a"+i).value.trim());
+
+  if(!q || opts.some(x=>!x)){
+    msg("پرسیار و هەموو وەڵامەکان پڕ بکەرەوە.");
+    return;
+  }
+
+  try {
+    const {error} = await db.rpc("create_quiz_question",{
+      p_room_id:room.id,
+      p_question_text:q,
+      p_options:opts,
+      p_correct_answer:Number($("correct").value)
+    });
+
+    if(error) throw error;
+
+    $("question").value = "";
+    [0,1,2,3].forEach(i=>$("a"+i).value="");
+
+    msg("پرسیار زیادکرا ✅");
+    await refreshLobby();
+
+  } catch(error) {
+    console.error(error);
+    msg("هەڵە: " + error.message);
+  }
+}
+
+async function startGame(){
+  if(!db || !room) return;
+
+  const {data,error} = await db
+    .from("questions")
+    .select("id")
+    .eq("room_id",room.id);
+
+  if(error || !data || !data.length){
+    msg("سەرەتا لانیکەم یەک پرسیار زیاد بکە.");
+    return;
+  }
+
+  const {error:e} = await db
+    .from("rooms")
+    .update({
+      current_question:0,
+      game_started:true,
+      game_finished:false,
+      question_started_at:new Date().toISOString()
+    })
+    .eq("id",room.id);
+
+  if(e){
+    msg("هەڵە لە دەستپێکردن: " + e.message);
+    return;
+  }
+
+  await syncRoom();
+}
+
+async function loadQuestions(){
+  const {data,error} = await db
+    .from("questions")
+    .select("id,question_text,options")
+    .eq("room_id",room.id)
+    .order("created_at");
+
+  if(error){
+    msg(error.message);
+    return false;
+  }
+
+  questions = data || [];
+  return questions.length > 0;
+}
+
+async function syncRoom(){
+  if(!room || gameEnded || !db) return;
+
+  const {data:r,error} = await db
+    .from("rooms")
+    .select("*")
+    .eq("id",room.id)
+    .single();
+
+  if(error || !r) return;
+
+  room = r;
+
+  if(r.game_finished){
+    await finishGame();
+    return;
+  }
+
+  if(r.game_started){
+    if(!questions.length){
+      const ok = await loadQuestions();
+      if(!ok) return;
+    }
+
+    currentIndex = r.current_question;
+
+    if(currentIndex >= questions.length){
+      await finishGame();
+      return;
+    }
+
+    if(shownIndex !== currentIndex){
+      shownIndex = currentIndex;
+      show("game");
+      renderQuestion(r);
+    } else {
+      updateTimer(r);
+    }
+
+  } else if(!$("lobby").classList.contains("hidden")){
+    await refreshLobby();
+  }
+}
+
 function renderQuestion(r){
- if(timer)clearInterval(timer);
- const q=questions[currentIndex];
- $("qnumber").textContent=`پرسیاری ${currentIndex+1} لە ${questions.length}`;
- $("qtext").textContent=q.question_text;
- $("feedback").textContent="";
- $("answers").innerHTML=(q.options||[]).map((a,i)=>`<button class="answer" onclick="choose(${i})">${safe(a)}</button>`).join("");
- updateTimer(r);
- timer=setInterval(()=>updateTimer(room),200);
+  if(timer) clearInterval(timer);
+
+  const q = questions[currentIndex];
+
+  $("qnumber").textContent = `پرسیاری ${currentIndex+1} لە ${questions.length}`;
+  $("qtext").textContent = q.question_text;
+  $("feedback").textContent = "";
+
+  $("answers").innerHTML = (q.options || []).map((a,i)=>
+    `<button class="answer" onclick="choose(${i})">${safe(a)}</button>`
+  ).join("");
+
+  updateTimer(r);
+  timer = setInterval(()=>updateTimer(room),200);
 }
+
 function updateTimer(r){
- if(!r||!r.question_started_at)return;
- const elapsed=(Date.now()-new Date(r.question_started_at).getTime())/1000;
- const left=Math.max(0,Math.ceil(15-elapsed));
- $("timer").textContent=left;
- if(left<=0){
-  submitAnswer(-1,true);
-  tryAdvance();
- }
+  if(!r || !r.question_started_at) return;
+
+  const elapsed = (Date.now()-new Date(r.question_started_at).getTime())/1000;
+  const left = Math.max(0,Math.ceil(15-elapsed));
+
+  $("timer").textContent = left;
+
+  if(left <= 0){
+    submitAnswer(-1,true);
+    tryAdvance();
+  }
 }
+
 async function choose(i){
- await submitAnswer(i,false);
+  await submitAnswer(i,false);
 }
+
 async function submitAnswer(i,timeout){
- if(!room||!player||currentIndex<0)return;
- const q=questions[currentIndex];
- if(answered.has(q.id))return;
- answered.add(q.id);
- $("answers").querySelectorAll("button").forEach(b=>b.disabled=true);
- const {data,error}=await db.rpc("submit_quiz_answer",{
-  p_question_id:q.id,
-  p_player_id:player.id,
-  p_answer_index:i
- });
- if(error){
-  $("feedback").textContent="هەڵە: "+error.message;
- }else{
-  $("feedback").textContent=timeout?"کات تەواو بوو ⏰":(data.is_correct?"وەڵامی ڕاست! ⭐":"وەڵامی هەڵە");
- }
- await refreshLobby();
+  if(!room || !player || currentIndex < 0 || !db) return;
+
+  const q = questions[currentIndex];
+
+  if(answered.has(q.id)) return;
+
+  answered.add(q.id);
+  $("answers").querySelectorAll("button").forEach(b=>b.disabled=true);
+
+  const {data,error} = await db.rpc("submit_quiz_answer",{
+    p_question_id:q.id,
+    p_player_id:player.id,
+    p_answer_index:i
+  });
+
+  if(error){
+    $("feedback").textContent = "هەڵە: " + error.message;
+    console.error(error);
+  } else {
+    $("feedback").textContent = timeout
+      ? "کات تەواو بوو ⏰"
+      : (data.is_correct ? "وەڵامی ڕاست! ⭐" : "وەڵامی هەڵە");
+  }
+
+  await refreshLobby();
 }
+
 async function tryAdvance(){
- if(!isHost||!room||currentIndex<0||advanceAttempted===currentIndex)return;
- advanceAttempted=currentIndex;
- const {error}=await db.rpc("advance_quiz_room",{
-  p_room_id:room.id,
-  p_expected_question:currentIndex,
-  p_total_questions:questions.length
- });
- if(error){
-  advanceAttempted=-1;
-  return;
- }
- await syncRoom();
+  if(!isHost || !room || currentIndex < 0 || advanceAttempted===currentIndex) return;
+
+  advanceAttempted = currentIndex;
+
+  const {data,error} = await db.rpc("advance_quiz_room",{
+    p_room_id:room.id,
+    p_expected_question:currentIndex,
+    p_total_questions:questions.length
+  });
+
+  if(error || !data){
+    advanceAttempted = -1;
+    return;
+  }
+
+  await syncRoom();
 }
+
 async function finishGame(){
- if(gameEnded)return;
- gameEnded=true;stopPolling();
- show("finish");
- const {data,error}=await db.from("players").select("player_name,score").eq("room_id",room.id).order("score",{ascending:false});
- if(error){$("results").textContent=error.message;return;}
- $("results").innerHTML=(data||[]).map((p,i)=>`<div class="player"><span>${i===0?"🏆 ":""}${i+1}. ${safe(p.player_name)}</span><b>${p.score||0} خاڵ</b></div>`).join("");
+  if(gameEnded) return;
+
+  gameEnded = true;
+  stopPolling();
+  show("finish");
+
+  const {data,error} = await db
+    .from("players")
+    .select("player_name,score")
+    .eq("room_id",room.id)
+    .order("score",{ascending:false});
+
+  if(error){
+    $("results").textContent = error.message;
+    return;
+  }
+
+  $("results").innerHTML = (data || []).map((p,i)=>
+    `<div class="player"><span>${i===0?"🏆 ":""}${i+1}. ${safe(p.player_name)}</span><b>${p.score || 0} خاڵ</b></div>`
+  ).join("");
 }
+
 function leaveRoom(){
- stopPolling();room=null;player=null;isHost=false;questions=[];currentIndex=-1;shownIndex=-1;answered.clear();gameEnded=false;advanceAttempted=-1;
- show("home");msg("دەرچوویت.");
+  stopPolling();
+
+  room = null;
+  player = null;
+  isHost = false;
+  questions = [];
+  currentIndex = -1;
+  shownIndex = -1;
+  answered.clear();
+  gameEnded = false;
+  advanceAttempted = -1;
+
+  show("home");
+  msg("دەرچوویت.");
 }
+
+/* Make inline buttons available */
+window.createRoom = createRoom;
+window.joinRoom = joinRoom;
+window.addQuestion = addQuestion;
+window.startGame = startGame;
+window.choose = choose;
+window.leaveRoom = leaveRoom;
 </script>
 </body>
 </html>
