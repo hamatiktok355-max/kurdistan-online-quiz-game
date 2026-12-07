@@ -97,7 +97,6 @@ button:disabled{opacity:.4;cursor:not-allowed}
 const SUPABASE_URL = "https://caaytffhmmkaqdosriav.supabase.co";
 const SUPABASE_KEY = "sb_publishable_3oGxS0E5FMpbUcZISWu9Hw_l3liKQP2";
 
-/* Helpers are initialized BEFORE Supabase */
 const $ = id => document.getElementById(id);
 
 function msg(t){
@@ -115,18 +114,17 @@ function safe(s){
   }[c]));
 }
 
-/* Connect to Supabase safely */
+/* Connect to Supabase */
 let db = null;
 
 try {
   if (!window.supabase) {
-    throw new Error("Supabase library بار نەبوو. ئینتەرنێتەکەت بپشکنە.");
+    throw new Error("Supabase library بار نەبوو.");
   }
-
   db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
   console.log("Supabase connected");
 } catch(error) {
-  console.error("Supabase error:", error);
+  console.error(error);
   msg("هەڵەی پەیوەندی Supabase: " + error.message);
 }
 
@@ -141,6 +139,68 @@ let timer = null;
 let answered = new Set();
 let advanceAttempted = -1;
 let gameEnded = false;
+
+/* Save player session on this device */
+function saveSession(){
+  if(!room || !player) return;
+
+  localStorage.setItem("quiz_session", JSON.stringify({
+    roomId: room.id,
+    playerId: player.id,
+    isHost: isHost
+  }));
+}
+
+/* Restore session after page refresh */
+async function restoreSession(){
+  if(!db) return;
+
+  const saved = localStorage.getItem("quiz_session");
+  if(!saved) return;
+
+  msg("چاوەڕێ بکە، ژوورەکەت دەگەڕێنینەوە...");
+
+  try {
+    const s = JSON.parse(saved);
+
+    if(!s.roomId || !s.playerId){
+      throw new Error("زانیاری ژوورەکە دروست نییە.");
+    }
+
+    const {data:r,error:re} = await db
+      .from("rooms")
+      .select("*")
+      .eq("id",s.roomId)
+      .maybeSingle();
+
+    if(re) throw re;
+    if(!r) throw new Error("ژوورەکە نەدۆزرایەوە.");
+
+    const {data:p,error:pe} = await db
+      .from("players")
+      .select("*")
+      .eq("id",s.playerId)
+      .eq("room_id",s.roomId)
+      .maybeSingle();
+
+    if(pe) throw pe;
+    if(!p) throw new Error("یاریزانەکە نەدۆزرایەوە.");
+
+    room = r;
+    player = p;
+    isHost = s.isHost === true;
+
+    $("name").value = p.player_name;
+
+    await enterLobby();
+    await syncRoom();
+
+  } catch(error) {
+    console.error("Restore error:",error);
+    localStorage.removeItem("quiz_session");
+    msg("نەتوانرا ژوورەکەت بگەڕێنینەوە. تکایە دووبارە بچۆ ژوورەوە.");
+  }
+}
 
 function nameValue(){
   const n = $("name").value.trim();
@@ -160,7 +220,7 @@ function stopPolling(){
 
 async function createRoom(){
   if(!db){
-    msg("پەیوەندی Supabase ئامادە نییە. هەڵەکە لە Console ببینە.");
+    msg("پەیوەندی Supabase ئامادە نییە.");
     return;
   }
 
@@ -192,6 +252,7 @@ async function createRoom(){
     player = p;
     isHost = true;
 
+    saveSession();
     await enterLobby();
 
   } catch(error) {
@@ -258,6 +319,7 @@ async function joinRoom(){
     player = p;
     isHost = false;
 
+    saveSession();
     await enterLobby();
 
   } catch(error) {
@@ -540,6 +602,9 @@ async function finishGame(){
 function leaveRoom(){
   stopPolling();
 
+  /* Remove saved session from this device */
+  localStorage.removeItem("quiz_session");
+
   room = null;
   player = null;
   isHost = false;
@@ -554,13 +619,16 @@ function leaveRoom(){
   msg("دەرچوویت.");
 }
 
-/* Make inline buttons available */
+/* Make functions available to buttons */
 window.createRoom = createRoom;
 window.joinRoom = joinRoom;
 window.addQuestion = addQuestion;
 window.startGame = startGame;
 window.choose = choose;
 window.leaveRoom = leaveRoom;
+
+/* Restore session when page opens */
+window.addEventListener("load", restoreSession);
 </script>
 </body>
 </html>
