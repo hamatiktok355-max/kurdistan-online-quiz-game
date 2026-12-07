@@ -1,156 +1,256 @@
+
 <!DOCTYPE html>
 <html lang="ku" dir="rtl">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Kurdistan Online Quiz Game</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}
-body{
- margin:0;min-height:100vh;color:white;
- font-family:Tahoma,Arial,sans-serif;
- background:radial-gradient(ellipse at top,#30205c,#101027 55%,#050510);
- display:flex;align-items:center;justify-content:center;
- padding:25px
-}
-.card{
- width:100%;max-width:650px;padding:30px;
- background:#17152be8;border:1px solid #59418c;
- border-radius:24px;box-shadow:0 0 45px #6941a533
-}
-h1{text-align:center;color:#c8a8ff;font-size:30px}
-.sub{text-align:center;color:#bcb4d5}
-input,button{
- width:100%;padding:14px;margin:9px 0;
- border-radius:12px;border:1px solid #65518b;
- font-size:16px
-}
-input{background:#0c0b1b;color:white}
-button{
- background:linear-gradient(90deg,#713be5,#3479ed);
- color:white;border:0;font-weight:bold;cursor:pointer
-}
-button:hover{opacity:.85}
-.secondary{background:#30254a}
-.hidden{display:none}
-.answer{background:#292344;text-align:right}
-.answer:disabled{opacity:.6}
-.timer{text-align:center;font-size:35px;color:#d4b4ff}
-.score{text-align:center;color:#a9e9ff}
+body{margin:0;min-height:100vh;font-family:Tahoma,Arial,sans-serif;color:#fff;background:radial-gradient(ellipse at top,#29205b 0%,#10132f 48%,#070b19 100%);padding:25px}
+.container{max-width:760px;margin:35px auto}
+header{text-align:center;margin-bottom:28px}
+h1{font-size:clamp(25px,5vw,39px);color:#b9a6ff;margin:10px 0}
+.subtitle{color:#b9b9d6}
+.panel{background:#151a36;border:1px solid #37345f;border-radius:20px;padding:25px;margin:18px 0;box-shadow:0 12px 35px #0005}
+input,select{width:100%;padding:14px;margin:8px 0;background:#0c1128;border:1px solid #46446f;border-radius:10px;color:white;font-size:16px}
+button{border:0;border-radius:11px;padding:13px 18px;margin:6px 3px;background:linear-gradient(100deg,#7654ed,#4b7cf5);color:white;font-size:15px;font-weight:bold;cursor:pointer}
+button:hover{filter:brightness(1.15)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.secondary{background:#303858}
+.answer{display:block;width:100%;text-align:right;margin:10px 0;background:#252c50}
+.answer.correct{background:#16875d}
+.answer.wrong{background:#a33350}
+.hidden{display:none!important}
+.roomcode{font-size:30px;letter-spacing:5px;color:#bba9ff;text-align:center;font-weight:bold}
+.question{font-size:22px;line-height:1.7}
+.timer{font-size:35px;text-align:center;color:#ffd36b;font-weight:bold}
+.player{display:flex;justify-content:space-between;padding:12px;border-bottom:1px solid #343956}
+.small{color:#aaaecb;font-size:13px}
+#message{padding:12px;border-radius:10px;margin:10px 0;color:#d9d0ff}
 </style>
 </head>
 <body>
-<div class="card">
-<h1>🌌 Kurdistan Quiz</h1>
-<p class="sub">یاریی زانیاری لەگەڵ هاوڕێکانت</p>
+<div class="container">
+<header>
+<div style="font-size:45px">🌌</div>
+<h1>یاریی پرسیاری کوردستان</h1>
+<div class="subtitle">Kurdistan Online Quiz Game</div>
+</header>
 
-<section id="home">
-<h3>بەخێربێیت بۆ یارییەکە</h3>
-<input id="player" placeholder="ناوی یاریزان بنووسە">
-<button onclick="start()">دەستپێکردنی یاری 🎮</button>
-<button class="secondary" onclick="showAdmin()">زیادکردنی پرسیار ✍️</button>
+<div id="message"></div>
+
+<section id="home" class="panel">
+<h2>بەخێربێیت 👋</h2>
+<input id="playerName" placeholder="ناوی خۆت بنووسە">
+<button onclick="createRoom()">➕ دروستکردنی ژوور</button>
+<hr style="border-color:#343956;margin:20px 0">
+<input id="joinCode" placeholder="کۆدی ژوور بنووسە">
+<button onclick="joinRoom()">چوونە ژوورەوە</button>
 </section>
 
-<section id="admin" class="hidden">
-<h3>زیادکردنی پرسیاری نوێ</h3>
-<input id="question" placeholder="پرسیارەکەت بنووسە">
-<input id="a" placeholder="وەڵامی یەکەم">
-<input id="b" placeholder="وەڵامی دووەم">
-<input id="c" placeholder="وەڵامی سێیەم">
-<input id="d" placeholder="وەڵامی چوارەم">
-<input id="correct" type="number" min="1" max="4" placeholder="ژمارەی وەڵامی ڕاست (1 تا 4)">
-<button onclick="addQuestion()">پاشەکەوتکردنی پرسیار</button>
-<button class="secondary" onclick="home()">گەڕانەوە</button>
-<p id="adminMsg"></p>
+<section id="lobby" class="panel hidden">
+<h2>ژووری یاری 🎮</h2>
+<div class="small">کۆدی ژوورەکەت بۆ هاوڕێکانت بنێرە</div>
+<div id="roomCode" class="roomcode"></div>
+<h3>یاریزانەکان</h3>
+<div id="players"></div>
+<div id="hostTools" class="hidden">
+<hr style="border-color:#343956">
+<h3>زیادکردنی پرسیار ✍️</h3>
+<input id="questionText" placeholder="پرسیارەکەت بنووسە">
+<input id="option0" placeholder="وەڵامی یەکەم">
+<input id="option1" placeholder="وەڵامی دووەم">
+<input id="option2" placeholder="وەڵامی سێیەم">
+<input id="option3" placeholder="وەڵامی چوارەم">
+<select id="correctAnswer">
+<option value="0">وەڵامی ڕاست: یەکەم</option>
+<option value="1">وەڵامی ڕاست: دووەم</option>
+<option value="2">وەڵامی ڕاست: سێیەم</option>
+<option value="3">وەڵامی ڕاست: چوارەم</option>
+</select>
+<button onclick="addQuestion()">زیادکردنی پرسیار</button>
+<div class="small">پرسیارەکان بۆ هەموو یاریزانەکانی ئەم ژوورە دەردەکەون.</div>
+</div>
+<div id="questionCount" class="small"></div>
+<button onclick="loadQuestions()">دەستپێکردنی یاری ▶️</button>
+<button class="secondary" onclick="leaveRoom()">دەرچوون</button>
 </section>
 
-<section id="game" class="hidden">
-<h3 id="welcome"></h3>
+<section id="game" class="panel hidden">
+<div class="small" id="questionNumber"></div>
 <div class="timer" id="timer">15</div>
-<h3 id="q"></h3>
+<div class="question" id="questionTextGame"></div>
 <div id="answers"></div>
-<p class="score" id="score">خاڵ: 0</p>
-<p id="message"></p>
-<button id="next" class="hidden" onclick="nextQuestion()">پرسیاری داهاتوو</button>
+<div id="feedback"></div>
 </section>
 
-<section id="result" class="hidden">
-<h2>🏆 یارییەکە تەواو بوو!</h2>
-<h2 id="final"></h2>
-<button onclick="home()">گەڕانەوە بۆ سەرەتا</button>
+<section id="finish" class="panel hidden">
+<h2>🏆 یاری تەواو بوو!</h2>
+<div id="finalScores"></div>
+<button onclick="backToLobby()">گەڕانەوە بۆ ژوور</button>
 </section>
 </div>
 
 <script>
-let questions=[
-{q:"پایتەختی کوردستان چییە؟",a:["هەولێر","سلێمانی","دهۆک","کەرکووک"],c:1},
-{q:"چەند ڕۆژ لە هەفتەدا هەیە؟",a:["5","6","7","8"],c:3}
-];
-let index=0,score=0,time=15,clock,locked=false;
+const SUPABASE_URL = "https://caaytffhmmkaqdosriav.supabase.co";
+const SUPABASE_KEY = "sb_publishable_3oGxS0E5FMpbUcZISWu9Hw_l3liKQP2";
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let room = null;
+let player = null;
+let isHost = false;
+let questions = [];
+let current = 0;
+let seconds = 15;
+let timerInterval = null;
+let locked = false;
+let pollInterval = null;
+
+const $ = id => document.getElementById(id);
 function show(id){
-["home","admin","game","result"].forEach(x=>
-document.getElementById(x).classList.add("hidden"));
-document.getElementById(id).classList.remove("hidden");
+  ["home","lobby","game","finish"].forEach(x=>$(x).classList.add("hidden"));
+  $(id).classList.remove("hidden");
 }
-function home(){clearInterval(clock);show("home")}
-function showAdmin(){show("admin")}
-function addQuestion(){
-let q=document.getElementById("question").value;
-let answers=["a","b","c","d"].map(x=>document.getElementById(x).value);
-let c=Number(document.getElementById("correct").value);
-if(!q||answers.some(x=>!x)||c<1||c>4){
-document.getElementById("adminMsg").textContent="تکایە هەموو خانەکان پڕبکەرەوە";
-return;
+function message(t){$("message").textContent=t;}
+function clean(t){return String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function getName(){
+  const n=$("playerName").value.trim();
+  if(!n){message("تکایە ناوت بنووسە.");return null;}
+  return n;
 }
-questions.push({q,a:answers,c});
-document.getElementById("adminMsg").textContent="پرسیارەکە زیادکرا ✅";
-["question","a","b","c","d","correct"].forEach(x=>document.getElementById(x).value="");
+function makeCode(){return Math.random().toString(36).substring(2,8).toUpperCase();}
+
+async function createRoom(){
+  const name=getName();if(!name)return;
+  message("ژوور دروست دەکرێت...");
+  const code=makeCode();
+  const {data:r,error}=await db.from("rooms").insert({room_code:code}).select().single();
+  if(error){message("هەڵە لە دروستکردنی ژوور: "+error.message);return;}
+  const {data:p,error:pe}=await db.from("players").insert({room_id:r.id,player_name:name,score:0}).select().single();
+  if(pe){message("ژوور دروست بوو، بەڵام یاریزان زیاد نەکرا: "+pe.message);return;}
+  room=r;player=p;isHost=true;
+  saveSession();await enterLobby();
 }
-function start(){
-if(!document.getElementById("player").value.trim()){
-alert("تکایە ناوت بنووسە");return;
+
+async function joinRoom(){
+  const name=getName();if(!name)return;
+  const code=$("joinCode").value.trim().toUpperCase();
+  if(!code){message("کۆدی ژوور بنووسە.");return;}
+  message("دەگەڕێین بەدوای ژوورەکە...");
+  const {data:r,error}=await db.from("rooms").select("*").eq("room_code",code).maybeSingle();
+  if(error||!r){message("ئەم کۆدەی ژوور نەدۆزرایەوە.");return;}
+  const {data:p,error:pe}=await db.from("players").insert({room_id:r.id,player_name:name,score:0}).select().single();
+  if(pe){message("نەتوانرا بچیتە ژوورەوە: "+pe.message);return;}
+  room=r;player=p;isHost=false;
+  saveSession();await enterLobby();
 }
-index=0;score=0;
-document.getElementById("welcome").textContent="بەخێربێیت "+document.getElementById("player").value;
-show("game");loadQuestion();
+
+function saveSession(){
+  localStorage.setItem("quiz_session",JSON.stringify({roomId:room.id,playerId:player.id,host:isHost}));
 }
-function loadQuestion(){
-if(index>=questions.length){finish();return}
-locked=false;time=15;
-document.getElementById("timer").textContent=time;
-document.getElementById("q").textContent=questions[index].q;
-document.getElementById("score").textContent="خاڵ: "+score;
-document.getElementById("message").textContent="";
-document.getElementById("next").classList.add("hidden");
-let box=document.getElementById("answers");box.innerHTML="";
-questions[index].a.forEach((v,i)=>{
-let btn=document.createElement("button");
-btn.className="answer";btn.textContent=v;
-btn.onclick=()=>answer(i+1);
-box.appendChild(btn);
-});
-clearInterval(clock);
-clock=setInterval(()=>{
-time--;document.getElementById("timer").textContent=time;
-if(time<=0){clearInterval(clock);answer(0)}
-},1000);
+
+async function enterLobby(){
+  $("roomCode").textContent=room.room_code;
+  $("hostTools").classList.toggle("hidden",!isHost);
+  show("lobby");message("بەخێربێیت "+player.player_name+" ❤️");
+  await refreshPlayers();await refreshQuestionCount();
+  if(pollInterval)clearInterval(pollInterval);
+  pollInterval=setInterval(()=>{refreshPlayers();refreshQuestionCount();},3000);
 }
-function answer(n){
-if(locked)return;locked=true;clearInterval(clock);
-if(n===questions[index].c){
-score++;document.getElementById("message").textContent="ئافەرین! وەڵامی ڕاستە ✅ +1";
-}else{
-document.getElementById("message").textContent=
-n===0?"کات تەواو بوو ⏰":"وەڵامەکە هەڵەیە ❌";
+
+async function refreshPlayers(){
+  if(!room)return;
+  const {data,error}=await db.from("players").select("player_name,score").eq("room_id",room.id).order("score",{ascending:false});
+  if(error)return;
+  $("players").innerHTML=(data||[]).map((p,i)=>`<div class="player"><span>${i+1}. ${clean(p.player_name)}</span><b>⭐ ${p.score||0}</b></div>`).join("");
 }
-document.getElementById("score").textContent="خاڵ: "+score;
-document.querySelectorAll(".answer").forEach(x=>x.disabled=true);
-document.getElementById("next").classList.remove("hidden");
+async function refreshQuestionCount(){
+  if(!room)return;
+  const {count}=await db.from("questions").select("*",{count:"exact",head:true}).eq("room_id",room.id);
+  $("questionCount").textContent="ژمارەی پرسیارەکان: "+(count||0);
 }
-function nextQuestion(){index++;loadQuestion()}
-function finish(){
-show("result");
-document.getElementById("final").textContent="کۆی خاڵەکانت: "+score;
+
+async function addQuestion(){
+  const q=$("questionText").value.trim();
+  const options=[0,1,2,3].map(i=>$("option"+i).value.trim());
+  if(!q||options.some(x=>!x)){message("تکایە پرسیار و هەموو چوار وەڵامەکە پڕ بکەرەوە.");return;}
+  const {data:questionId,error}=await db.rpc("create_quiz_question",{
+    p_room_id:room.id,
+    p_question_text:q,
+    p_options:options,
+    p_correct_answer:Number($("correctAnswer").value)
+  });
+  if(error){message("هەڵە لە زیادکردنی پرسیار: "+error.message);return;}
+  $("questionText").value="";
+  [0,1,2,3].forEach(i=>$("option"+i).value="");
+  message("پرسیارەکە بە سەرکەوتوویی زیادکرا ✅");
+  await refreshQuestionCount();
+}
+
+async function loadQuestions(){
+  message("پرسیارەکان دەهێنین...");
+  const {data,error}=await db.from("questions").select("id,question_text,options").eq("room_id",room.id).order("created_at");
+  if(error){message("هەڵە: "+error.message);return;}
+  questions=data||[];
+  if(!questions.length){message("هێشتا هیچ پرسیارێک زیاد نەکراوە.");return;}
+  current=0;show("game");nextQuestion();
+}
+
+function nextQuestion(){
+  clearInterval(timerInterval);
+  if(current>=questions.length){finishGame();return;}
+  locked=false;seconds=15;
+  const q=questions[current];
+  $("questionNumber").textContent=`پرسیاری ${current+1} لە ${questions.length}`;
+  $("questionTextGame").textContent=q.question_text;
+  $("timer").textContent=seconds;
+  $("feedback").textContent="";
+  $("answers").innerHTML=(q.options||[]).map((a,i)=>`<button class="answer" onclick="chooseAnswer(${i})">${clean(a)}</button>`).join("");
+  timerInterval=setInterval(()=>{
+    seconds--;
+    $("timer").textContent=seconds;
+    if(seconds<=0)submitAnswer(-1,true);
+  },1000);
+}
+
+async function chooseAnswer(index){
+  if(locked)return;
+  await submitAnswer(index,false);
+}
+async function submitAnswer(index,timeout){
+  if(locked)return;
+  locked=true;clearInterval(timerInterval);
+  const q=questions[current];
+  $("answers").querySelectorAll("button").forEach(b=>b.disabled=true);
+  const {data,error}=await db.rpc("submit_quiz_answer",{
+    p_question_id:q.id,
+    p_player_id:player.id,
+    p_answer_index:index
+  });
+  if(error){
+    $("feedback").textContent="هەڵە لە تۆمارکردنی وەڵام: "+error.message;
+  }else{
+    $("feedback").textContent=timeout?"کات تەواو بوو ⏰":(data.is_correct?"وەڵامت ڕاستە! ⭐":"وەڵامت هەڵەیە");
+  }
+  await refreshPlayers();
+  setTimeout(()=>{current++;nextQuestion();},1300);
+}
+
+async function finishGame(){
+  clearInterval(timerInterval);
+  show("finish");
+  await refreshPlayers();
+  const {data}=await db.from("players").select("player_name,score").eq("room_id",room.id).order("score",{ascending:false});
+  $("finalScores").innerHTML=(data||[]).map((p,i)=>`<div class="player"><span>${i===0?"🏆 ":""}${i+1}. ${clean(p.player_name)}</span><b>${p.score||0} خاڵ</b></div>`).join("");
+}
+
+function backToLobby(){show("lobby");refreshPlayers();}
+function leaveRoom(){
+  clearInterval(pollInterval);clearInterval(timerInterval);
+  room=null;player=null;questions=[];localStorage.removeItem("quiz_session");
+  message("لە ژوورەکە دەرچوویت.");show("home");
 }
 </script>
 </body>
