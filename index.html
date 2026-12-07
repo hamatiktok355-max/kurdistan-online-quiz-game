@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ku" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kurdistan Online Quiz Game</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;min-height:100vh;color:white;
+ font-family:Tahoma,Arial,sans-serif;
+ background:radial-gradient(ellipse at top,#30205c,#101027 55%,#050510);
+ display:flex;align-items:center;justify-content:center;
+ padding:25px
+}
+.card{
+ width:100%;max-width:650px;padding:30px;
+ background:#17152be8;border:1px solid #59418c;
+ border-radius:24px;box-shadow:0 0 45px #6941a533
+}
+h1{text-align:center;color:#c8a8ff;font-size:30px}
+.sub{text-align:center;color:#bcb4d5}
+input,button{
+ width:100%;padding:14px;margin:9px 0;
+ border-radius:12px;border:1px solid #65518b;
+ font-size:16px
+}
+input{background:#0c0b1b;color:white}
+button{
+ background:linear-gradient(90deg,#713be5,#3479ed);
+ color:white;border:0;font-weight:bold;cursor:pointer
+}
+button:hover{opacity:.85}
+.secondary{background:#30254a}
+.hidden{display:none}
+.answer{background:#292344;text-align:right}
+.answer:disabled{opacity:.6}
+.timer{text-align:center;font-size:35px;color:#d4b4ff}
+.score{text-align:center;color:#a9e9ff}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>🌌 Kurdistan Quiz</h1>
+<p class="sub">یاریی زانیاری لەگەڵ هاوڕێکانت</p>
+
+<section id="home">
+<h3>بەخێربێیت بۆ یارییەکە</h3>
+<input id="player" placeholder="ناوی یاریزان بنووسە">
+<button onclick="start()">دەستپێکردنی یاری 🎮</button>
+<button class="secondary" onclick="showAdmin()">زیادکردنی پرسیار ✍️</button>
+</section>
+
+<section id="admin" class="hidden">
+<h3>زیادکردنی پرسیاری نوێ</h3>
+<input id="question" placeholder="پرسیارەکەت بنووسە">
+<input id="a" placeholder="وەڵامی یەکەم">
+<input id="b" placeholder="وەڵامی دووەم">
+<input id="c" placeholder="وەڵامی سێیەم">
+<input id="d" placeholder="وەڵامی چوارەم">
+<input id="correct" type="number" min="1" max="4" placeholder="ژمارەی وەڵامی ڕاست (1 تا 4)">
+<button onclick="addQuestion()">پاشەکەوتکردنی پرسیار</button>
+<button class="secondary" onclick="home()">گەڕانەوە</button>
+<p id="adminMsg"></p>
+</section>
+
+<section id="game" class="hidden">
+<h3 id="welcome"></h3>
+<div class="timer" id="timer">15</div>
+<h3 id="q"></h3>
+<div id="answers"></div>
+<p class="score" id="score">خاڵ: 0</p>
+<p id="message"></p>
+<button id="next" class="hidden" onclick="nextQuestion()">پرسیاری داهاتوو</button>
+</section>
+
+<section id="result" class="hidden">
+<h2>🏆 یارییەکە تەواو بوو!</h2>
+<h2 id="final"></h2>
+<button onclick="home()">گەڕانەوە بۆ سەرەتا</button>
+</section>
+</div>
+
+<script>
+let questions=[
+{q:"پایتەختی کوردستان چییە؟",a:["هەولێر","سلێمانی","دهۆک","کەرکووک"],c:1},
+{q:"چەند ڕۆژ لە هەفتەدا هەیە؟",a:["5","6","7","8"],c:3}
+];
+let index=0,score=0,time=15,clock,locked=false;
+function show(id){
+["home","admin","game","result"].forEach(x=>
+document.getElementById(x).classList.add("hidden"));
+document.getElementById(id).classList.remove("hidden");
+}
+function home(){clearInterval(clock);show("home")}
+function showAdmin(){show("admin")}
+function addQuestion(){
+let q=document.getElementById("question").value;
+let answers=["a","b","c","d"].map(x=>document.getElementById(x).value);
+let c=Number(document.getElementById("correct").value);
+if(!q||answers.some(x=>!x)||c<1||c>4){
+document.getElementById("adminMsg").textContent="تکایە هەموو خانەکان پڕبکەرەوە";
+return;
+}
+questions.push({q,a:answers,c});
+document.getElementById("adminMsg").textContent="پرسیارەکە زیادکرا ✅";
+["question","a","b","c","d","correct"].forEach(x=>document.getElementById(x).value="");
+}
+function start(){
+if(!document.getElementById("player").value.trim()){
+alert("تکایە ناوت بنووسە");return;
+}
+index=0;score=0;
+document.getElementById("welcome").textContent="بەخێربێیت "+document.getElementById("player").value;
+show("game");loadQuestion();
+}
+function loadQuestion(){
+if(index>=questions.length){finish();return}
+locked=false;time=15;
+document.getElementById("timer").textContent=time;
+document.getElementById("q").textContent=questions[index].q;
+document.getElementById("score").textContent="خاڵ: "+score;
+document.getElementById("message").textContent="";
+document.getElementById("next").classList.add("hidden");
+let box=document.getElementById("answers");box.innerHTML="";
+questions[index].a.forEach((v,i)=>{
+let btn=document.createElement("button");
+btn.className="answer";btn.textContent=v;
+btn.onclick=()=>answer(i+1);
+box.appendChild(btn);
+});
+clearInterval(clock);
+clock=setInterval(()=>{
+time--;document.getElementById("timer").textContent=time;
+if(time<=0){clearInterval(clock);answer(0)}
+},1000);
+}
+function answer(n){
+if(locked)return;locked=true;clearInterval(clock);
+if(n===questions[index].c){
+score++;document.getElementById("message").textContent="ئافەرین! وەڵامی ڕاستە ✅ +1";
+}else{
+document.getElementById("message").textContent=
+n===0?"کات تەواو بوو ⏰":"وەڵامەکە هەڵەیە ❌";
+}
+document.getElementById("score").textContent="خاڵ: "+score;
+document.querySelectorAll(".answer").forEach(x=>x.disabled=true);
+document.getElementById("next").classList.remove("hidden");
+}
+function nextQuestion(){index++;loadQuestion()}
+function finish(){
+show("result");
+document.getElementById("final").textContent="کۆی خاڵەکانت: "+score;
+}
+</script>
+</body>
+</html>
